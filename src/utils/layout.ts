@@ -36,7 +36,8 @@ export const COMPACT_LANE_HEIGHT = 28;
 export const WORK_ROW_HEIGHT = 28;
 export const BAR_HEADER_HEIGHT = 32;
 export const LANE_GAP = 6;
-export const TOP_PADDING = 12;
+export const TOP_PADDING = 28;
+export const BOTTOM_PADDING = 28;
 export const WORKS_ZOOM_THRESHOLD = 2.0; // px per year when works detail activates
 
 /**
@@ -114,9 +115,24 @@ export function assignLanes(
     });
   }
 
+  const laneCount = Math.max(1, laneRightEdgePx.length);
+
+  // Remap greedy lane indices (0 = densest) center-outward so bars fan evenly
+  // around the vertical center across every era instead of hugging the top axis.
+  const centerIndex = Math.floor((laneCount - 1) / 2);
+  const centerOutwardOrder: number[] = [centerIndex];
+  for (let offset = 1; centerOutwardOrder.length < laneCount; offset++) {
+    if (centerIndex + offset < laneCount) centerOutwardOrder.push(centerIndex + offset);
+    if (centerIndex - offset >= 0) centerOutwardOrder.push(centerIndex - offset);
+  }
+
+  for (const pl of placements) {
+    pl.lane = centerOutwardOrder[pl.lane];
+  }
+
   return {
     placements,
-    laneCount: Math.max(1, laneRightEdgePx.length),
+    laneCount,
   };
 }
 

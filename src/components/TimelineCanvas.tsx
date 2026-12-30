@@ -5,6 +5,7 @@ import { formatLifespan, formatYear } from '../utils/dates';
 import {
   assignLanes,
   BAR_HEADER_HEIGHT,
+  BOTTOM_PADDING,
   COMPACT_LANE_HEIGHT,
   computeTimelineBounds,
   generateAxisTicks,
@@ -141,7 +142,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     return map;
   }, [placements, pxPerYear, selectedId]);
 
-  // Compute dynamic Y offset & height for each lane based on max work sub-rows
+  // Compute dynamic Y offset & height for each lane, evenly distributed in the center area
   const laneMetrics = useMemo(() => {
     const laneMaxRows = new Array<number>(laneCount).fill(0);
     for (const pl of placements) {
@@ -151,24 +152,48 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       }
     }
 
-    const tops: number[] = [];
     const heights: number[] = [];
-    let currentY = TOP_PADDING;
+    let sumBarH = 0;
     for (let i = 0; i < laneCount; i++) {
       const rows = laneMaxRows[i];
       const h =
         rows > 0
           ? BAR_HEADER_HEIGHT + rows * WORK_ROW_HEIGHT + 16
           : COMPACT_LANE_HEIGHT;
-      tops.push(currentY);
       heights.push(h);
-      currentY += h + LANE_GAP;
+      sumBarH += h;
     }
+
+    const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
+    const usableH = Math.max(120, contentViewportH - TOP_PADDING - BOTTOM_PADDING);
+    const minTotalH = sumBarH + Math.max(0, laneCount - 1) * LANE_GAP;
+
+    let gap = LANE_GAP;
+    let startY = TOP_PADDING;
+
+    if (minTotalH < usableH) {
+      gap =
+        laneCount > 1
+          ? Math.min(44, Math.max(LANE_GAP, (usableH - sumBarH) / (laneCount + 1)))
+          : 0;
+      const blockH = sumBarH + Math.max(0, laneCount - 1) * gap;
+      startY = TOP_PADDING + Math.max(0, (usableH - blockH) / 2);
+    }
+
+    const tops: number[] = [];
+    let currentY = startY;
+    for (let i = 0; i < laneCount; i++) {
+      tops.push(currentY);
+      currentY += heights[i] + gap;
+    }
+
+    const naturalBottom =
+      laneCount > 0 ? tops[laneCount - 1] + heights[laneCount - 1] + BOTTOM_PADDING : contentViewportH;
 
     return {
       tops,
       heights,
-      totalHeight: Math.max(currentY + 60, viewportSize.height - RULER_HEIGHT),
+      totalHeight: Math.max(naturalBottom, contentViewportH),
     };
   }, [laneCount, placements, viewportSize.height, worksLayoutById]);
 
@@ -565,18 +590,30 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           })}
         </div>
 
-        {/* Main Scrollable Layer */}
+        {/* Clipped content area strictly below the time axis ruler (prevents axis occlusion) */}
         <div
+          className="timeline-body"
           style={{
             position: 'absolute',
             top: RULER_HEIGHT,
             left: 0,
             right: 0,
-            height: laneMetrics.totalHeight,
-            transform: `translateY(${-scrollY}px)`,
-            willChange: 'transform',
+            bottom: 0,
+            overflow: 'hidden',
           }}
         >
+          {/* Main Scrollable Layer */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: laneMetrics.totalHeight,
+              transform: `translateY(${-scrollY}px)`,
+              willChange: 'transform',
+            }}
+          >
           {/* SVG Inheritance Arcs Layer */}
           <svg
             width={safeWidth}
@@ -641,7 +678,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
               const dx = toX - fromX;
               const ctrlOffset = Math.max(44, Math.min(210, Math.abs(dx) * 0.42));
-              const verticalCurveLift = Math.abs(toY - fromY) < 16 ? -42 : 0;
+              const verticalCurveLift =
+                Math.abs(toY - fromY) < 16 ? (fromY < 48 ? 34 : -38) : 0;
               const pathD = `M ${fromX} ${fromY} C ${fromX + ctrlOffset} ${fromY + verticalCurveLift}, ${
                 toX - ctrlOffset
               } ${toY + verticalCurveLift}, ${toX} ${toY}`;
@@ -865,32 +903,33 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               </div>
             );
           })}
+          </div>
+          {/* Right-edge vertical scroll zone indicator (non-blocking) */}
+          {(() => {
+            const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
+            const maxScroll = Math.max(0, laneMetrics.totalHeight - contentViewportH);
+            const rightZoneWidth = Math.min(100, Math.max(72, safeWidth * 0.09));
+            const thumbH =
+              maxScroll > 0
+                ? Math.max(32, (contentViewportH / laneMetrics.totalHeight) * (contentViewportH - 16))
+                : 0;
+            const thumbTop =
+              maxScroll > 0
+                ? 8 + (scrollY / maxScroll) * (contentViewportH - 16 - thumbH)
+                : 8;
+            return (
+              <div
+                className="right-scroll-zone-indicator"
+                style={{ width: rightZoneWidth, top: 0 }}
+                aria-hidden="true"
+              >
+                {maxScroll > 0 && (
+                  <div className="right-scroll-thumb" style={{ height: thumbH, top: thumbTop }} />
+                )}
+              </div>
+            );
+          })()}
         </div>
-        {/* Right-edge vertical scroll zone indicator (non-blocking) */}
-        {(() => {
-          const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
-          const maxScroll = Math.max(0, laneMetrics.totalHeight - contentViewportH);
-          const rightZoneWidth = Math.min(100, Math.max(72, safeWidth * 0.09));
-          const thumbH =
-            maxScroll > 0
-              ? Math.max(32, (contentViewportH / laneMetrics.totalHeight) * (contentViewportH - 16))
-              : 0;
-          const thumbTop =
-            maxScroll > 0
-              ? 8 + (scrollY / maxScroll) * (contentViewportH - 16 - thumbH)
-              : 8;
-          return (
-            <div
-              className="right-scroll-zone-indicator"
-              style={{ width: rightZoneWidth, top: RULER_HEIGHT }}
-              aria-hidden="true"
-            >
-              {maxScroll > 0 && (
-                <div className="right-scroll-thumb" style={{ height: thumbH, top: thumbTop }} />
-              )}
-            </div>
-          );
-        })()}
       </div>
 
       {/* Hover Tooltip for Inheritance Arcs */}

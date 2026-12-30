@@ -407,11 +407,9 @@ textarea {
 }
 
 .timeline-ruler {
-  position: sticky;
-  top: 0;
+  position: relative;
   height: 46px;
-  background: rgba(250, 248, 243, 0.94);
-  backdrop-filter: blur(8px);
+  background: var(--bg-page);
   border-bottom: 1px solid var(--border-subtle);
   z-index: 20;
   overflow: hidden;
