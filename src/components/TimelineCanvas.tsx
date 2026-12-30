@@ -66,12 +66,15 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   const [hoveredArc, setHoveredArc] = useState<HoveredArc | null>(null);
 
   const dragRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     startOriginYear: number;
     startScrollY: number;
     moved: boolean;
+    startedOnBar: boolean;
   } | null>(null);
+  const justDraggedRef = useRef(false);
 
   const hasInitializedFit = useRef(false);
 
@@ -272,23 +275,29 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest('button') || target.closest('input')) return;
+    justDraggedRef.current = false;
     dragRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       startOriginYear: originYear,
       startScrollY: scrollY,
       moved: false,
+      startedOnBar: Boolean(target.closest('.phil-bar')),
     };
-    setIsDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+    if (!dragRef.current.moved) {
+      if (Math.hypot(dx, dy) <= 5) return;
       dragRef.current.moved = true;
+      setIsDragging(true);
+      if (!e.currentTarget.hasPointerCapture(dragRef.current.pointerId)) {
+        e.currentTarget.setPointerCapture(dragRef.current.pointerId);
+      }
     }
     setOriginYear(dragRef.current.startOriginYear - dx / pxPerYear);
     const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
@@ -298,17 +307,21 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
-    const wasDrag = dragRef.current.moved;
+    const { moved: wasDrag, startedOnBar, pointerId } = dragRef.current;
     dragRef.current = null;
     setIsDragging(false);
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(pointerId)) {
+      e.currentTarget.releasePointerCapture(pointerId);
     }
-    if (!wasDrag) {
-      const target = e.target as HTMLElement;
-      if (!target.closest('.phil-bar')) {
-        onSelect(null);
-      }
+    if (wasDrag) {
+      justDraggedRef.current = true;
+      setTimeout(() => {
+        justDraggedRef.current = false;
+      }, 0);
+      return;
+    }
+    if (!startedOnBar) {
+      onSelect(null);
     }
   };
 
@@ -549,7 +562,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               inset: 0,
               overflow: 'visible',
               pointerEvents: 'none',
-              zIndex: selectedId ? 13 : 3,
+              zIndex: 4,
             }}
           >
             <defs>
@@ -746,12 +759,22 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                   height: barHeight,
                 }}
                 title={`${p.name} (${formatLifespan(p)}) — ${p.works.length} works`}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelect(p.id);
+                  }
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (justDraggedRef.current) return;
                   onSelect(p.id);
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
+                  if (justDraggedRef.current) return;
                   onSelect(p.id);
                   zoomToPhilosopher(p);
                 }}
