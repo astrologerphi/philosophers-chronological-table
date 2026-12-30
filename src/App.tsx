@@ -24,6 +24,7 @@ import { SettingsModal } from './components/SettingsModal';
 export const App: React.FC = () => {
   const [philosophers, setPhilosophers] = useState<Philosopher[]>(() => loadPhilosophers());
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [zoomedLineageId, setZoomedLineageId] = useState<string | null>(null);
   const [genderFilter, setGenderFilter] = useState<Gender | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -56,9 +57,26 @@ export const App: React.FC = () => {
   }, []);
 
   const filteredPhilosophers = useMemo(() => {
-    if (genderFilter === 'all') return philosophers;
-    return philosophers.filter((p) => p.gender === genderFilter);
-  }, [genderFilter, philosophers]);
+    const byGender =
+      genderFilter === 'all' ? philosophers : philosophers.filter((p) => p.gender === genderFilter);
+
+    if (!zoomedLineageId) return byGender;
+
+    const target = philosophers.find((p) => p.id === zoomedLineageId);
+    if (!target) return byGender;
+
+    const linkedIds = new Set<string>([zoomedLineageId]);
+    for (const inh of target.inheritances) {
+      if (inh.fromId) linkedIds.add(inh.fromId);
+    }
+    for (const p of philosophers) {
+      if (p.inheritances.some((inh) => inh.fromId === zoomedLineageId)) {
+        linkedIds.add(p.id);
+      }
+    }
+
+    return byGender.filter((p) => linkedIds.has(p.id));
+  }, [genderFilter, philosophers, zoomedLineageId]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -233,6 +251,9 @@ export const App: React.FC = () => {
     if (selectedId === id) {
       setSelectedId(null);
     }
+    if (zoomedLineageId === id) {
+      setZoomedLineageId(null);
+    }
   };
 
   const handleSaveSettings = (next: GeminiSettings) => {
@@ -307,6 +328,7 @@ export const App: React.FC = () => {
                       onMouseDown={(e) => {
                         e.preventDefault();
                         setGenderFilter('all');
+                        setZoomedLineageId(null);
                         setSelectedId(p.id);
                         requestFocus(p.id, { zoomToWorks: true });
                         setSearchOpen(false);
@@ -383,7 +405,14 @@ export const App: React.FC = () => {
           philosophers={filteredPhilosophers}
           allPhilosophers={philosophers}
           selectedId={selectedId}
-          onSelect={(id) => setSelectedId(id)}
+          isZoomedLineage={zoomedLineageId !== null}
+          onExitZoomLineage={() => setZoomedLineageId(null)}
+          onSelect={(id) => {
+            setSelectedId(id);
+            if (id === null) {
+              setZoomedLineageId(null);
+            }
+          }}
           focusRequest={focusRequest}
         />
 
@@ -391,12 +420,24 @@ export const App: React.FC = () => {
           <InspectorPanel
             philosopher={selectedPhilosopher}
             allPhilosophers={philosophers}
-            onClose={() => setSelectedId(null)}
+            isZoomed={zoomedLineageId === selectedPhilosopher.id}
+            onClose={() => {
+              setSelectedId(null);
+              setZoomedLineageId(null);
+            }}
             onSelectPhilosopher={(id) => {
               setSelectedId(id);
               requestFocus(id, { zoomToWorks: false });
             }}
-            onZoomToPhilosopher={(id, targetYear) => {
+            onToggleZoom={(id) => {
+              if (zoomedLineageId === id) {
+                setZoomedLineageId(null);
+              } else {
+                setZoomedLineageId(id);
+                requestFocus(id, { zoomToWorks: true });
+              }
+            }}
+            onZoomToWork={(id, targetYear) => {
               requestFocus(id, { targetYear, zoomToWorks: true });
             }}
             onEdit={(p) => setModalState({ open: true, mode: 'edit', philosopher: p })}
@@ -435,11 +476,13 @@ export const App: React.FC = () => {
           onImportData={(imported) => {
             setPhilosophers(relinkByName(imported));
             setSelectedId(null);
+            setZoomedLineageId(null);
           }}
           onResetSampleData={() => {
             const fresh = resetPhilosophers();
             setPhilosophers(fresh);
             setSelectedId(null);
+            setZoomedLineageId(null);
           }}
           onClose={() => setSettingsOpen(false)}
         />

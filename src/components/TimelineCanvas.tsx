@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minus, Plus, Sparkles, ZoomIn } from 'lucide-react';
+import { Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
 import type { Philosopher } from '../types';
 import { formatLifespan, formatYear } from '../utils/dates';
 import {
@@ -20,6 +20,8 @@ interface TimelineCanvasProps {
   philosophers: Philosopher[];
   allPhilosophers: Philosopher[];
   selectedId: string | null;
+  isZoomedLineage: boolean;
+  onExitZoomLineage: () => void;
   onSelect: (id: string | null) => void;
   focusRequest: { philosopherId: string; targetYear?: number; zoomToWorks?: boolean; nonce: number } | null;
 }
@@ -54,6 +56,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   philosophers,
   allPhilosophers,
   selectedId,
+  isZoomedLineage,
+  onExitZoomLineage,
   onSelect,
   focusRequest,
 }) => {
@@ -451,15 +455,17 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                 {outgoingIds.size} influenced
               </span>
             </span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
-              onClick={() => zoomToPhilosopher(selectedPhilosopher)}
-            >
-              <ZoomIn size={12} />
-              Zoom to Works
-            </button>
+            {isZoomedLineage && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
+                onClick={onExitZoomLineage}
+              >
+                <X size={12} />
+                Show All ({allPhilosophers.length})
+              </button>
+            )}
           </div>
         ) : (
           <div className="subbar-content">

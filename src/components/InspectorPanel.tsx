@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
   ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { Inheritance, Philosopher } from '../types';
 import { createId, formatLifespan, formatYear, parseYearInput } from '../utils/dates';
@@ -16,9 +17,11 @@ import { createId, formatLifespan, formatYear, parseYearInput } from '../utils/d
 interface InspectorPanelProps {
   philosopher: Philosopher;
   allPhilosophers: Philosopher[];
+  isZoomed: boolean;
   onClose: () => void;
   onSelectPhilosopher: (id: string) => void;
-  onZoomToPhilosopher: (id: string, targetYear?: number) => void;
+  onToggleZoom: (id: string) => void;
+  onZoomToWork: (id: string, targetYear: number) => void;
   onEdit: (philosopher: Philosopher) => void;
   onDelete: (id: string) => void;
   onUpdatePhilosopher: (updated: Philosopher) => void;
@@ -34,9 +37,11 @@ const GENDER_LABEL = {
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   philosopher,
   allPhilosophers,
+  isZoomed,
   onClose,
   onSelectPhilosopher,
-  onZoomToPhilosopher,
+  onToggleZoom,
+  onZoomToWork,
   onEdit,
   onDelete,
   onUpdatePhilosopher,
@@ -187,10 +192,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            onClick={() => onZoomToPhilosopher(philosopher.id)}
+            onClick={() => onToggleZoom(philosopher.id)}
           >
-            <ZoomIn size={13} />
-            Zoom to Works
+            {isZoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
+            {isZoomed ? 'Show All' : 'Zoom'}
           </button>
           <button type="button" className="btn btn-sm" onClick={() => onEdit(philosopher)}>
             <Edit3 size={13} />
@@ -449,7 +454,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div
                 key={w.id}
                 className="work-list-item"
-                onClick={() => onZoomToPhilosopher(philosopher.id, w.year)}
+                onClick={() => onZoomToWork(philosopher.id, w.year)}
                 title="Click to zoom timeline to this work"
               >
                 <span className="work-item-year tabular-nums">
