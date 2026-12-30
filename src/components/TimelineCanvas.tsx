@@ -121,21 +121,21 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     [originYear, pxPerYear]
   );
 
-  // Precompute expanded works layouts per bar
+  // Precompute expanded works layout ONLY for the clicked/selected bar when zoomed in
   const worksLayoutById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof layoutWorksForBar>>();
-    for (const pl of placements) {
-      if (pl.philosopher.works.length === 0) continue;
-      const barWidthPx = Math.max(18, (pl.endYear - pl.startYear) * pxPerYear);
-      if (pxPerYear >= WORKS_ZOOM_THRESHOLD || (barWidthPx >= 240 && pxPerYear >= 1.5)) {
-        map.set(
-          pl.philosopher.id,
-          layoutWorksForBar(pl.philosopher.works, pl.startYear, barWidthPx, pxPerYear)
-        );
-      }
+    if (!selectedId) return map;
+    const pl = placements.find((item) => item.philosopher.id === selectedId);
+    if (!pl || pl.philosopher.works.length === 0) return map;
+    const barWidthPx = Math.max(18, (pl.endYear - pl.startYear) * pxPerYear);
+    if (pxPerYear >= WORKS_ZOOM_THRESHOLD || (barWidthPx >= 240 && pxPerYear >= 1.5)) {
+      map.set(
+        pl.philosopher.id,
+        layoutWorksForBar(pl.philosopher.works, pl.startYear, barWidthPx, pxPerYear)
+      );
     }
     return map;
-  }, [placements, pxPerYear]);
+  }, [placements, pxPerYear, selectedId]);
 
   // Compute dynamic Y offset & height for each lane based on max work sub-rows
   const laneMetrics = useMemo(() => {
@@ -410,7 +410,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     [philosophers, selectedId]
   );
 
-  const worksDetailActive = pxPerYear >= WORKS_ZOOM_THRESHOLD || worksLayoutById.size > 0;
+  const isZoomedIn = pxPerYear >= WORKS_ZOOM_THRESHOLD;
+  const worksDetailActive = worksLayoutById.size > 0;
   const showDatesExternally = pxPerYear >= 0.85;
 
   return (
@@ -909,7 +910,11 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
         <div className="zoom-controls">
           <span className={`zoom-badge ${worksDetailActive ? 'works-active' : ''}`}>
-            {worksDetailActive ? 'Works Visible' : 'Overview'}
+            {worksDetailActive
+              ? 'Works Visible'
+              : isZoomedIn
+              ? 'Click Item for Works'
+              : 'Overview'}
           </span>
           <button
             type="button"

@@ -23,7 +23,7 @@ import { SettingsModal } from './components/SettingsModal';
 
 export const App: React.FC = () => {
   const [philosophers, setPhilosophers] = useState<Philosopher[]>(() => loadPhilosophers());
-  const [selectedId, setSelectedId] = useState<string | null>('einstein');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [genderFilter, setGenderFilter] = useState<Gender | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -439,7 +439,7 @@ export const App: React.FC = () => {
           onResetSampleData={() => {
             const fresh = resetPhilosophers();
             setPhilosophers(fresh);
-            setSelectedId('einstein');
+            setSelectedId(null);
           }}
           onClose={() => setSettingsOpen(false)}
         />
