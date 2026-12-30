@@ -234,7 +234,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdatePhilosopher = (updated: Philosopher) => {
-    setPhilosophers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setPhilosophers((prev) => relinkByName(prev.map((p) => (p.id === updated.id ? updated : p))));
   };
 
   const handleDeletePhilosopher = (id: string) => {
@@ -421,6 +421,8 @@ export const App: React.FC = () => {
             philosopher={selectedPhilosopher}
             allPhilosophers={philosophers}
             isZoomed={zoomedLineageId === selectedPhilosopher.id}
+            geminiSettings={geminiSettings}
+            hasLocalKey={hasLocalKey}
             onClose={() => {
               setSelectedId(null);
               setZoomedLineageId(null);
@@ -446,6 +448,7 @@ export const App: React.FC = () => {
             onQuickFetchByName={(name) =>
               setModalState({ open: true, mode: 'add', prefillFetchName: name })
             }
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
       </main>

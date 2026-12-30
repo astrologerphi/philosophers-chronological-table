@@ -1,23 +1,40 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
   BookOpen,
   Edit3,
+  Loader2,
+  MessageSquare,
   Plus,
+  RotateCcw,
+  Send,
+  Settings,
   Sparkles,
   Trash2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { Inheritance, Philosopher } from '../types';
+import type { GeminiSettings, Inheritance, Philosopher } from '../types';
 import { createId, formatLifespan, formatYear, parseYearInput } from '../utils/dates';
+import { updatePhilosopherWithGemini, type ChatTurn } from '../services/gemini';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'error';
+  text: string;
+  modelUsed?: string;
+  previousSnapshot?: Philosopher;
+}
 
 interface InspectorPanelProps {
   philosopher: Philosopher;
   allPhilosophers: Philosopher[];
   isZoomed: boolean;
+  geminiSettings: GeminiSettings;
+  hasLocalKey: boolean;
   onClose: () => void;
   onSelectPhilosopher: (id: string) => void;
   onToggleZoom: (id: string) => void;
@@ -26,6 +43,7 @@ interface InspectorPanelProps {
   onDelete: (id: string) => void;
   onUpdatePhilosopher: (updated: Philosopher) => void;
   onQuickFetchByName: (name: string) => void;
+  onOpenSettings: () => void;
 }
 
 const GENDER_LABEL = {
@@ -38,6 +56,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   philosopher,
   allPhilosophers,
   isZoomed,
+  geminiSettings,
+  hasLocalKey,
   onClose,
   onSelectPhilosopher,
   onToggleZoom,
@@ -46,6 +66,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDelete,
   onUpdatePhilosopher,
   onQuickFetchByName,
+  onOpenSettings,
 }) => {
   const [addingInh, setAddingInh] = useState(false);
   const [inhSourceId, setInhSourceId] = useState<string>('');
@@ -55,6 +76,104 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [addingWork, setAddingWork] = useState(false);
   const [workYearText, setWorkYearText] = useState('');
   const [workTitle, setWorkTitle] = useState('');
+
+  // Chat state per philosopher
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [messagesById, setMessagesById] = useState<Record<string, ChatMessage[]>>({});
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const chatMessages = messagesById[philosopher.id] ?? [];
+  const hasApiKeyConfigured = Boolean(geminiSettings.apiKey.trim() || hasLocalKey);
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatInputRef.current?.focus();
+    }
+  }, [chatOpen, philosopher.id]);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatMessages.length, chatLoading]);
+
+  const sendChatPrompt = async (promptText: string) => {
+    const trimmed = promptText.trim();
+    if (!trimmed || chatLoading) return;
+
+    const targetId = philosopher.id;
+    const snapshotBefore = structuredClone(philosopher);
+    const userMsg: ChatMessage = { id: createId('msg'), role: 'user', text: trimmed };
+
+    const historyForApi: ChatTurn[] = (messagesById[targetId] ?? [])
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        text: m.text,
+      }));
+
+    setMessagesById((prev) => ({
+      ...prev,
+      [targetId]: [...(prev[targetId] ?? []), userMsg],
+    }));
+    setChatInput('');
+    setChatLoading(true);
+
+    try {
+      const { updated, summary, modelUsed } = await updatePhilosopherWithGemini(
+        philosopher,
+        trimmed,
+        historyForApi,
+        allPhilosophers,
+        geminiSettings,
+        hasLocalKey
+      );
+
+      onUpdatePhilosopher(updated);
+      setMessagesById((prev) => ({
+        ...prev,
+        [targetId]: [
+          ...(prev[targetId] ?? []),
+          {
+            id: createId('msg'),
+            role: 'assistant',
+            text: summary,
+            modelUsed,
+            previousSnapshot: snapshotBefore,
+          },
+        ],
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update via Gemini API.';
+      setMessagesById((prev) => ({
+        ...prev,
+        [targetId]: [
+          ...(prev[targetId] ?? []),
+          { id: createId('msg'), role: 'error', text: message },
+        ],
+      }));
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const handleChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendChatPrompt(chatInput);
+  };
+
+  const handleUndoChatUpdate = (msgId: string, snapshot: Philosopher) => {
+    onUpdatePhilosopher(snapshot);
+    setMessagesById((prev) => ({
+      ...prev,
+      [philosopher.id]: (prev[philosopher.id] ?? []).map((m) =>
+        m.id === msgId ? { ...m, previousSnapshot: undefined, text: `${m.text} (Reverted)` } : m
+      ),
+    }));
+  };
 
   const byId = useMemo(() => {
     const map = new Map<string, Philosopher>();
@@ -197,6 +316,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {isZoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
             {isZoomed ? 'Show All' : 'Zoom'}
           </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${chatOpen ? 'btn-gemini' : ''}`}
+            onClick={() => setChatOpen((v) => !v)}
+            aria-expanded={chatOpen}
+          >
+            <MessageSquare size={13} />
+            Chat
+          </button>
           <button type="button" className="btn btn-sm" onClick={() => onEdit(philosopher)}>
             <Edit3 size={13} />
             Edit
@@ -217,6 +345,138 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div className="inspector-body">
+        {/* AI Chat Prompt Updater */}
+        {chatOpen && (
+          <section className="inspector-chat" aria-label={`Chat to update ${philosopher.name}`}>
+            <div className="chat-header">
+              <span className="section-title" style={{ color: '#3730a3' }}>
+                <Sparkles size={13} />
+                Update {philosopher.name} via Prompt
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {chatMessages.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ height: 24, padding: '0 7px', fontSize: 11 }}
+                    onClick={() =>
+                      setMessagesById((prev) => ({ ...prev, [philosopher.id]: [] }))
+                    }
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="search-clear"
+                  style={{ position: 'static' }}
+                  onClick={() => setChatOpen(false)}
+                  title="Close chat"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+
+            {!hasApiKeyConfigured ? (
+              <div className="alert-box error" style={{ margin: '8px 0 0' }}>
+                <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  No Gemini API key configured.{' '}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ height: 24, padding: '0 7px', fontSize: 11, marginLeft: 4 }}
+                    onClick={onOpenSettings}
+                  >
+                    <Settings size={11} />
+                    Settings
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {chatMessages.length === 0 ? (
+                  <div className="chat-starter-chips">
+                    {[
+                      'Add 2 more notable works',
+                      'Refine inheritance descriptions',
+                      'Verify lifespan & work dates',
+                    ].map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        className="chat-chip"
+                        disabled={chatLoading}
+                        onClick={() => void sendChatPrompt(suggestion)}
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div ref={chatScrollRef} className="chat-messages">
+                    {chatMessages.map((msg) => (
+                      <div key={msg.id} className={`chat-bubble ${msg.role}`}>
+                        <div>{msg.text}</div>
+                        {msg.role === 'assistant' && (
+                          <div className="chat-bubble-meta">
+                            {msg.modelUsed && <span>{msg.modelUsed}</span>}
+                            {msg.previousSnapshot && (
+                              <button
+                                type="button"
+                                className="chat-undo-btn"
+                                onClick={() =>
+                                  handleUndoChatUpdate(msg.id, msg.previousSnapshot!)
+                                }
+                              >
+                                <RotateCcw size={11} />
+                                Undo
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {chatLoading && (
+                      <div className="chat-bubble assistant" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Loader2 size={13} className="spin" />
+                        Updating structured data...
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <form className="chat-input-row" onSubmit={handleChatSubmit}>
+                  <textarea
+                    ref={chatInputRef}
+                    className="chat-textarea"
+                    rows={2}
+                    placeholder={`Prompt to update ${philosopher.name} (e.g. "Add work ...", "Link influence ...")`}
+                    value={chatInput}
+                    disabled={chatLoading}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void sendChatPrompt(chatInput);
+                      }
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-sm btn-gemini chat-send-btn"
+                    disabled={chatLoading || !chatInput.trim()}
+                    title="Send prompt (Enter)"
+                  >
+                    {chatLoading ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        )}
+
         {/* Incoming Inheritances */}
         <section>
           <div className="section-header">

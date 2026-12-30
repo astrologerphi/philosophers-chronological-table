@@ -1,4 +1,13 @@
-import type { FetchedInfluencerStub, FetchedPhilosopherResult, GeminiSettings, Gender } from '../types';
+import type {
+  FetchedInfluencerStub,
+  FetchedPhilosopherResult,
+  GeminiSettings,
+  Gender,
+  Inheritance,
+  Philosopher,
+  Work,
+} from '../types';
+import { createId, normalizeName } from '../utils/dates';
 
 export interface GeminiModelInfo {
   id: string;
@@ -228,46 +237,13 @@ const RESPONSE_SCHEMA = {
   required: ['name', 'liveFrom', 'gender', 'works', 'inheritances'],
 };
 
-export async function fetchPhilosopherFromGemini(
-  queryName: string,
-  existingNames: string[],
+async function callGeminiGenerateContent(
+  payload: unknown,
   settings: GeminiSettings,
   hasLocalKey: boolean
-): Promise<{ result: FetchedPhilosopherResult; modelUsed: string }> {
+): Promise<{ responseJson: unknown; modelUsed: string }> {
   const effectiveKey = await getEffectiveApiKey(settings.apiKey, hasLocalKey);
   const candidateModels = await resolveCandidateModels(settings, hasLocalKey);
-
-  const existingHint =
-    existingNames.length > 0
-      ? `\nExisting figures already in the user's table (use their exact spelling if any of them genuinely influenced "${queryName}"):\n${existingNames.slice(0, 80).join(', ')}`
-      : '';
-
-  const prompt = `You are a scholarly historian of philosophy, science, mathematics, literature, and civilization.
-Return structured JSON data for the historical or contemporary thinker: "${queryName}".
-
-Rules:
-1. Years MUST be integer years. Use negative integers for BCE (e.g., -470 for 470 BCE) and positive integers for CE (e.g., 1687). Use null for liveUntil if the person is still living or an ongoing collective.
-2. For ancient or uncertain dates, provide the best scholarly estimate and set liveFromApprox / liveUntilApprox to true.
-3. gender must be one of "male", "female", or "unknown" (use "unknown" for collectives, anonymous, or genuinely uncertain identity).
-4. works: list 3 to 6 of their most influential works with approximate/exact publication or creation year and title.
-5. inheritances: list 2 to 5 direct LEVEL-1 intellectual predecessors/influences who inspired or shaped "${queryName}"'s thought.
-   - STRICTLY NON-RECURSIVE: do NOT include second-level inheritances of those predecessors.
-   - For each level-1 predecessor, include their basic lifespan (liveFrom, liveUntil), gender, 1 to 3 landmark works, and a concise 1-2 sentence inheritanceDescription explaining specifically how they influenced "${queryName}".
-   - Never list "${queryName}" as their own influence.${existingHint}`;
-
-  const payload = {
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: prompt }],
-      },
-    ],
-    generationConfig: {
-      temperature: 0.2,
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA,
-    },
-  };
 
   let responseJson: unknown = null;
   let modelUsed = candidateModels[0];
@@ -309,6 +285,49 @@ Rules:
   if (!responseJson) {
     throw new Error(lastError);
   }
+
+  return { responseJson, modelUsed };
+}
+
+export async function fetchPhilosopherFromGemini(
+  queryName: string,
+  existingNames: string[],
+  settings: GeminiSettings,
+  hasLocalKey: boolean
+): Promise<{ result: FetchedPhilosopherResult; modelUsed: string }> {
+  const existingHint =
+    existingNames.length > 0
+      ? `\nExisting figures already in the user's table (use their exact spelling if any of them genuinely influenced "${queryName}"):\n${existingNames.slice(0, 80).join(', ')}`
+      : '';
+
+  const prompt = `You are a scholarly historian of philosophy, science, mathematics, literature, and civilization.
+Return structured JSON data for the historical or contemporary thinker: "${queryName}".
+
+Rules:
+1. Years MUST be integer years. Use negative integers for BCE (e.g., -470 for 470 BCE) and positive integers for CE (e.g., 1687). Use null for liveUntil if the person is still living or an ongoing collective.
+2. For ancient or uncertain dates, provide the best scholarly estimate and set liveFromApprox / liveUntilApprox to true.
+3. gender must be one of "male", "female", or "unknown" (use "unknown" for collectives, anonymous, or genuinely uncertain identity).
+4. works: list 3 to 6 of their most influential works with approximate/exact publication or creation year and title.
+5. inheritances: list 2 to 5 direct LEVEL-1 intellectual predecessors/influences who inspired or shaped "${queryName}"'s thought.
+   - STRICTLY NON-RECURSIVE: do NOT include second-level inheritances of those predecessors.
+   - For each level-1 predecessor, include their basic lifespan (liveFrom, liveUntil), gender, 1 to 3 landmark works, and a concise 1-2 sentence inheritanceDescription explaining specifically how they influenced "${queryName}".
+   - Never list "${queryName}" as their own influence.${existingHint}`;
+
+  const payload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: prompt }],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: RESPONSE_SCHEMA,
+    },
+  };
+
+  const { responseJson, modelUsed } = await callGeminiGenerateContent(payload, settings, hasLocalKey);
 
   const rawText = extractJsonText(responseJson);
   const parsed = JSON.parse(rawText) as Record<string, unknown>;
@@ -361,4 +380,213 @@ Rules:
       inheritances,
     },
   };
+}
+
+const UPDATE_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    summary: { type: 'STRING' },
+    philosopher: {
+      type: 'OBJECT',
+      properties: {
+        name: { type: 'STRING' },
+        liveFrom: { type: 'INTEGER' },
+        liveUntil: { type: 'INTEGER', nullable: true },
+        liveFromApprox: { type: 'BOOLEAN' },
+        liveUntilApprox: { type: 'BOOLEAN' },
+        gender: { type: 'STRING', enum: ['male', 'female', 'unknown'] },
+        works: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              year: { type: 'INTEGER' },
+              title: { type: 'STRING' },
+              approximate: { type: 'BOOLEAN' },
+            },
+            required: ['year', 'title'],
+          },
+        },
+        inheritances: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              fromName: { type: 'STRING' },
+              description: { type: 'STRING' },
+            },
+            required: ['fromName', 'description'],
+          },
+        },
+      },
+      required: ['name', 'liveFrom', 'gender', 'works', 'inheritances'],
+    },
+  },
+  required: ['summary', 'philosopher'],
+};
+
+export interface ChatTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export async function updatePhilosopherWithGemini(
+  philosopher: Philosopher,
+  instruction: string,
+  chatHistory: ChatTurn[],
+  allPhilosophers: Philosopher[],
+  settings: GeminiSettings,
+  hasLocalKey: boolean
+): Promise<{ updated: Philosopher; summary: string; modelUsed: string }> {
+  const existingNames = allPhilosophers
+    .filter((p) => p.id !== philosopher.id)
+    .map((p) => p.name)
+    .slice(0, 80);
+
+  const currentSnapshot = {
+    name: philosopher.name,
+    liveFrom: philosopher.liveFrom,
+    liveUntil: philosopher.liveUntil,
+    liveFromApprox: Boolean(philosopher.liveFromApprox),
+    liveUntilApprox: Boolean(philosopher.liveUntilApprox),
+    gender: philosopher.gender,
+    works: philosopher.works.map((w) => ({
+      year: w.year,
+      title: w.title,
+      approximate: Boolean(w.approximate),
+    })),
+    inheritances: philosopher.inheritances.map((i) => ({
+      fromName: i.fromName,
+      description: i.description,
+    })),
+  };
+
+  const historyText =
+    chatHistory.length > 0
+      ? `\nRecent conversation context:\n${chatHistory
+          .slice(-6)
+          .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`)
+          .join('\n')}`
+      : '';
+
+  const prompt = `You are a scholarly editor updating a single thinker's structured JSON record in a chronological table of civilization.
+
+Current structured data for "${philosopher.name}":
+${JSON.stringify(currentSnapshot, null, 2)}
+
+Other figures currently in the table (use their exact spelling if referencing any of them in inheritances):
+${existingNames.join(', ')}${historyText}
+
+User request:
+"${instruction}"
+
+Rules:
+1. Return the COMPLETE updated philosopher object reflecting the user's request while preserving all unchanged fields, works, and inheritances.
+2. Years MUST be integer years (negative for BCE, positive for CE, null for liveUntil if living/ongoing).
+3. gender must be "male", "female", or "unknown".
+4. Never list the philosopher as inheriting from themselves.
+5. Provide a concise 1-sentence "summary" explaining what was changed.`;
+
+  const payload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: prompt }],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: UPDATE_RESPONSE_SCHEMA,
+    },
+  };
+
+  const { responseJson, modelUsed } = await callGeminiGenerateContent(payload, settings, hasLocalKey);
+  const rawText = extractJsonText(responseJson);
+  const parsed = JSON.parse(rawText) as { summary?: unknown; philosopher?: Record<string, unknown> };
+
+  const pObj = parsed.philosopher;
+  if (!pObj || typeof pObj !== 'object') {
+    throw new Error('Gemini response did not include an updated philosopher object.');
+  }
+
+  const nextName =
+    typeof pObj.name === 'string' && pObj.name.trim() ? pObj.name.trim() : philosopher.name;
+  const nextLiveFrom = sanitizeYear(pObj.liveFrom) ?? philosopher.liveFrom;
+  const nextLiveUntil =
+    pObj.liveUntil === undefined ? philosopher.liveUntil : sanitizeYear(pObj.liveUntil);
+
+  // Preserve existing work IDs when title+year match
+  const prevWorkByKey = new Map<string, Work>();
+  for (const w of philosopher.works) {
+    prevWorkByKey.set(`${w.year}::${w.title.toLowerCase()}`, w);
+  }
+  const nextWorks: Work[] = sanitizeWorks(pObj.works).map((w) => {
+    const existing = prevWorkByKey.get(`${w.year}::${w.title.toLowerCase()}`);
+    return {
+      id: existing ? existing.id : createId('work'),
+      year: w.year,
+      title: w.title,
+      approximate: w.approximate,
+    };
+  });
+
+  // Match returned inheritances against existing philosophers in the table
+  const byNorm = new Map<string, Philosopher>();
+  for (const p of allPhilosophers) {
+    if (p.id !== philosopher.id) {
+      byNorm.set(normalizeName(p.name), p);
+    }
+  }
+  const prevInhByNorm = new Map<string, Inheritance>();
+  for (const inh of philosopher.inheritances) {
+    prevInhByNorm.set(normalizeName(inh.fromName), inh);
+  }
+
+  const rawInh = Array.isArray(pObj.inheritances) ? pObj.inheritances : [];
+  const seenInh = new Set<string>([normalizeName(nextName)]);
+  const nextInheritances: Inheritance[] = [];
+
+  for (const item of rawInh) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const fromNameRaw = typeof obj.fromName === 'string' ? obj.fromName.trim() : '';
+    if (!fromNameRaw) continue;
+    const norm = normalizeName(fromNameRaw);
+    if (!norm || seenInh.has(norm)) continue;
+    seenInh.add(norm);
+
+    const matched = byNorm.get(norm);
+    const prevInh = prevInhByNorm.get(norm);
+    const desc =
+      typeof obj.description === 'string' && obj.description.trim()
+        ? obj.description.trim()
+        : prevInh?.description || `Influenced ${nextName}.`;
+
+    nextInheritances.push({
+      id: prevInh ? prevInh.id : createId('inh'),
+      fromId: matched ? matched.id : null,
+      fromName: matched ? matched.name : fromNameRaw,
+      description: desc,
+    });
+  }
+
+  const updated: Philosopher = {
+    id: philosopher.id,
+    name: nextName,
+    liveFrom: nextLiveFrom,
+    liveUntil: nextLiveUntil,
+    liveFromApprox: Boolean(pObj.liveFromApprox),
+    liveUntilApprox: nextLiveUntil === null ? false : Boolean(pObj.liveUntilApprox),
+    gender: normalizeGender(pObj.gender ?? philosopher.gender),
+    works: nextWorks,
+    inheritances: nextInheritances,
+  };
+
+  const summary =
+    typeof parsed.summary === 'string' && parsed.summary.trim()
+      ? parsed.summary.trim()
+      : `Updated structured data for ${nextName}.`;
+
+  return { updated, summary, modelUsed };
 }
