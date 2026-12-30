@@ -337,7 +337,7 @@ export const App: React.FC = () => {
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                         <span className={`dot ${p.gender}`} />
-                        <strong style={{ fontFamily: 'var(--font-serif)', fontSize: 14.5 }}>{p.name}</strong>
+                        <strong style={{ fontSize: 13.5, fontWeight: 600 }}>{p.name}</strong>
                       </span>
                       <span className="form-hint tabular-nums">{formatLifespan(p)}</span>
                     </button>

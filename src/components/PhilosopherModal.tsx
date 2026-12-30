@@ -369,7 +369,7 @@ export const PhilosopherModal: React.FC<PhilosopherModalProps> = ({
                 <div className="preview-card">
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <div>
-                      <div style={{ fontFamily: 'var(--font-serif)', fontSize: 20, fontWeight: 700 }}>
+                      <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em' }}>
                         {fetchedData.name}
                       </div>
                       <div className="form-hint tabular-nums">
@@ -431,9 +431,9 @@ export const PhilosopherModal: React.FC<PhilosopherModalProps> = ({
                                   marginBottom: 4,
                                 }}
                               >
-                                <strong style={{ fontFamily: 'var(--font-serif)', fontSize: 15 }}>
+                                <strong style={{ fontSize: 14, fontWeight: 600 }}>
                                   {inh.name}{' '}
-                                  <span className="form-hint tabular-nums" style={{ fontFamily: 'var(--font-sans)' }}>
+                                  <span className="form-hint tabular-nums">
                                     ({formatLifespan(inh)})
                                   </span>
                                 </strong>

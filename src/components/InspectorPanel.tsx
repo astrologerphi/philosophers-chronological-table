@@ -574,7 +574,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </button>
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontFamily: 'var(--font-serif)', fontWeight: 700, fontSize: 15 }}>
+                        <span style={{ fontWeight: 600, fontSize: 14 }}>
                           {inh.fromName}
                         </span>
                         <button
