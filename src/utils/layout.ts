@@ -1,5 +1,5 @@
 import type { Philosopher, Work } from '../types';
-import { CURRENT_YEAR, getEffectiveEndYear } from './dates';
+import { CURRENT_YEAR, formatYear, getEffectiveEndYear } from './dates';
 
 export interface HistoricalEra {
   id: string;
@@ -182,65 +182,137 @@ export function generateAxisTicks(minYear: number, maxYear: number, pxPerYear: n
   return ticks;
 }
 
-export interface PositionedWork {
-  work: Work;
-  offsetPx: number;
+export interface PositionedWorkCluster {
+  id: string;
+  works: Work[];
+  anchorPx: number;
+  alignRight: boolean;
   row: number;
+  yearRangeLabel: string;
+  spansMultipleYears: boolean;
+}
+
+const CLUSTER_PROXIMITY_PX = 16;
+const MAX_CHIP_WIDTH_PX = 188;
+
+function formatClusterYearRange(works: Work[]): { label: string; spansMultipleYears: boolean } {
+  const first = works[0];
+  const last = works[works.length - 1];
+  if (first.year === last.year) {
+    return {
+      label: formatYear(first.year, works.length === 1 ? first.approximate : false),
+      spansMultipleYears: false,
+    };
+  }
+  if (first.year < 0 && last.year < 0) {
+    return {
+      label: `${Math.abs(first.year)}–${Math.abs(last.year)} BCE`,
+      spansMultipleYears: true,
+    };
+  }
+  return {
+    label: `${formatYear(first.year)}–${formatYear(last.year)}`,
+    spansMultipleYears: true,
+  };
 }
 
 /**
- * Staggers work chips dynamically across as many sub-rows as needed (up to 4)
- * so closely-dated works (e.g., 1883, 1886, 1887) never overlap horizontally.
+ * Optimizes dense work display on an expanded philosopher bar:
+ * 1. Groups same-year or closely-spaced works (<= 16px apart at current zoom) into expandable clusters.
+ * 2. Flips chips near the right edge of the bar to extend leftward so they stay aligned inside the bar.
+ * 3. Assigns unbounded dynamic rows using exact interval collision checks so chips never overlap.
  */
 export function layoutWorksForBar(
   works: Work[],
   barStartYear: number,
   barWidthPx: number,
   pxPerYear: number
-): { items: PositionedWork[]; rowCount: number } {
-  const sorted = [...works].sort((a, b) => a.year - b.year);
-  const rowLastEndPx: number[] = [];
-  const items: PositionedWork[] = [];
-  const maxRows = 4;
+): { items: PositionedWorkCluster[]; rowCount: number } {
+  if (works.length === 0) {
+    return { items: [], rowCount: 0 };
+  }
 
+  const sorted = [...works].sort((a, b) => a.year - b.year || a.title.localeCompare(b.title));
+  const clampAnchor = (year: number) => {
+    const raw = (year - barStartYear) * pxPerYear;
+    return Math.max(8, Math.min(Math.max(barWidthPx - 8, 16), raw));
+  };
+
+  // Stage 1: Zoom-aware proximity / same-year clustering
+  const rawClusters: Array<{ works: Work[]; anchors: number[] }> = [];
   for (const work of sorted) {
-    const rawOffset = (work.year - barStartYear) * pxPerYear;
-    const clampedOffset = Math.max(8, Math.min(Math.max(barWidthPx - 14, 16), rawOffset));
-    const approxLabelWidth = Math.min(182, Math.max(88, work.title.length * 6.4 + 54));
+    const anchor = clampAnchor(work.year);
+    const prev = rawClusters[rawClusters.length - 1];
+    if (
+      prev &&
+      (prev.works[prev.works.length - 1].year === work.year ||
+        Math.abs(anchor - prev.anchors[prev.anchors.length - 1]) <= CLUSTER_PROXIMITY_PX)
+    ) {
+      prev.works.push(work);
+      prev.anchors.push(anchor);
+    } else {
+      rawClusters.push({ works: [work], anchors: [anchor] });
+    }
+  }
+
+  // Stage 2 & 3: Width estimation, right-edge leftward flip, and unbounded interval packing
+  const rowIntervals: Array<Array<[number, number]>> = [];
+  const items: PositionedWorkCluster[] = [];
+  const horizontalGap = 8;
+
+  for (const cluster of rawClusters) {
+    const anchorPx =
+      cluster.anchors.reduce((sum, x) => sum + x, 0) / cluster.anchors.length;
+    const { label: yearRangeLabel, spansMultipleYears } = formatClusterYearRange(cluster.works);
+
+    const estimatedWidth =
+      cluster.works.length === 1
+        ? Math.min(
+            MAX_CHIP_WIDTH_PX,
+            Math.max(84, yearRangeLabel.length * 7 + cluster.works[0].title.length * 6.3 + 28)
+          )
+        : Math.min(
+            MAX_CHIP_WIDTH_PX,
+            Math.max(96, yearRangeLabel.length * 7 + `${cluster.works.length} works`.length * 6.6 + 38)
+          );
+
+    // Flip chip leftward if extending rightward would spill past the bar's right edge
+    const alignRight =
+      anchorPx + estimatedWidth > barWidthPx - 6 && anchorPx - estimatedWidth >= 4;
+    const chipStart = alignRight ? anchorPx - estimatedWidth : anchorPx;
+    const chipEnd = alignRight ? anchorPx : anchorPx + estimatedWidth;
 
     let chosenRow = -1;
-    for (let r = 0; r < rowLastEndPx.length; r++) {
-      if (clampedOffset >= rowLastEndPx[r] + 8) {
+    for (let r = 0; r < rowIntervals.length; r++) {
+      const collides = rowIntervals[r].some(
+        ([a, b]) => chipStart < b + horizontalGap && chipEnd + horizontalGap > a
+      );
+      if (!collides) {
         chosenRow = r;
         break;
       }
     }
 
     if (chosenRow === -1) {
-      if (rowLastEndPx.length < maxRows) {
-        chosenRow = rowLastEndPx.length;
-        rowLastEndPx.push(-Infinity);
-      } else {
-        // Pick the row with the earliest ending chip
-        chosenRow = 0;
-        for (let r = 1; r < rowLastEndPx.length; r++) {
-          if (rowLastEndPx[r] < rowLastEndPx[chosenRow]) {
-            chosenRow = r;
-          }
-        }
-      }
+      chosenRow = rowIntervals.length;
+      rowIntervals.push([]);
     }
 
-    rowLastEndPx[chosenRow] = clampedOffset + approxLabelWidth;
+    rowIntervals[chosenRow].push([chipStart, chipEnd]);
+
     items.push({
-      work,
-      offsetPx: clampedOffset,
+      id: cluster.works.map((w) => w.id).join('+'),
+      works: cluster.works,
+      anchorPx,
+      alignRight,
       row: chosenRow,
+      yearRangeLabel,
+      spansMultipleYears,
     });
   }
 
   return {
     items,
-    rowCount: Math.max(1, rowLastEndPx.length),
+    rowCount: Math.max(1, rowIntervals.length),
   };
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
-import type { Philosopher } from '../types';
+import type { Philosopher, Work } from '../types';
 import { formatLifespan, formatYear } from '../utils/dates';
 import {
   assignLanes,
@@ -32,6 +32,14 @@ interface HoveredArc {
   toName: string;
   description: string;
   kind: 'incoming' | 'outgoing';
+  x: number;
+  y: number;
+}
+
+interface HoveredWorkCluster {
+  works: Work[];
+  yearRangeLabel: string;
+  spansMultipleYears: boolean;
   x: number;
   y: number;
 }
@@ -69,6 +77,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   const [scrollY, setScrollY] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredArc, setHoveredArc] = useState<HoveredArc | null>(null);
+  const [hoveredCluster, setHoveredCluster] = useState<HoveredWorkCluster | null>(null);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -873,27 +882,60 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                   )}
                 </div>
 
-                {/* Zoomed-in mode: full works anchored to publication years */}
+                {/* Zoomed-in mode: clustered/staggered works anchored to publication years */}
                 {isExpanded && worksLayout && (
                   <div className="phil-works-stage">
-                    {worksLayout.items.map(({ work, offsetPx, row }) => {
-                      const topOffset = 8 + row * WORK_ROW_HEIGHT;
+                    {worksLayout.items.map((item) => {
+                      const topOffset = 8 + item.row * WORK_ROW_HEIGHT;
+                      const isCluster = item.works.length > 1;
+                      const singleWork = item.works[0];
                       return (
                         <div
-                          key={work.id}
-                          className="phil-work-pin"
-                          style={{ left: offsetPx, top: topOffset }}
-                          title={`${formatYear(work.year, work.approximate)} — ${work.title}`}
+                          key={item.id}
+                          className={`phil-work-pin ${item.alignRight ? 'align-right' : ''}`}
+                          style={{ left: item.anchorPx, top: topOffset }}
+                          title={
+                            isCluster
+                              ? item.works
+                                  .map((w) => `${formatYear(w.year, w.approximate)} — ${w.title}`)
+                                  .join('\n')
+                              : `${formatYear(singleWork.year, singleWork.approximate)} — ${singleWork.title}`
+                          }
+                          onMouseEnter={(ev) => {
+                            if (!isCluster) return;
+                            setHoveredCluster({
+                              works: item.works,
+                              yearRangeLabel: item.yearRangeLabel,
+                              spansMultipleYears: item.spansMultipleYears,
+                              x: ev.clientX,
+                              y: ev.clientY,
+                            });
+                          }}
+                          onMouseMove={(ev) => {
+                            if (!isCluster) return;
+                            setHoveredCluster((prev) =>
+                              prev ? { ...prev, x: ev.clientX, y: ev.clientY } : null
+                            );
+                          }}
+                          onMouseLeave={() => {
+                            if (isCluster) setHoveredCluster(null);
+                          }}
                         >
                           <div
                             className="phil-work-stem"
                             style={{ height: topOffset + 2, top: -topOffset }}
                           />
-                          <div className="phil-work-chip">
+                          <div className={`phil-work-chip ${isCluster ? 'clustered' : ''}`}>
                             <span className="phil-work-year tabular-nums">
-                              {formatYear(work.year, work.approximate)}
+                              {item.yearRangeLabel}
                             </span>
-                            <span className="phil-work-title">{work.title}</span>
+                            {isCluster ? (
+                              <span className="phil-work-cluster-badge">
+                                {item.works.length} works
+                              </span>
+                            ) : (
+                              <span className="phil-work-title">{singleWork.title}</span>
+                            )}
                           </div>
                         </div>
                       );
@@ -931,6 +973,34 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           })()}
         </div>
       </div>
+
+      {/* Hover Tooltip for Clustered Works */}
+      {hoveredCluster && (
+        <div
+          className="arc-tooltip work-cluster-popover"
+          style={{
+            left: Math.min(window.innerWidth - 340, hoveredCluster.x + 14),
+            top: Math.max(12, hoveredCluster.y - 16),
+          }}
+        >
+          <div className="arc-tooltip-header">
+            <span>
+              {hoveredCluster.yearRangeLabel} · {hoveredCluster.works.length} works
+            </span>
+          </div>
+          <ul className="work-cluster-list">
+            {hoveredCluster.works.map((w) => (
+              <li key={w.id}>
+                <strong className="tabular-nums">{formatYear(w.year, w.approximate)}</strong> —{' '}
+                <em>{w.title}</em>
+              </li>
+            ))}
+          </ul>
+          {hoveredCluster.spansMultipleYears && (
+            <div className="work-cluster-hint">Scroll up on the time axis to separate</div>
+          )}
+        </div>
+      )}
 
       {/* Hover Tooltip for Inheritance Arcs */}
       {hoveredArc && (
