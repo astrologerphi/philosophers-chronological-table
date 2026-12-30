@@ -387,6 +387,25 @@ textarea {
   cursor: grabbing;
 }
 
+.right-scroll-zone-indicator {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 18;
+  border-left: 1px dashed rgba(130, 120, 102, 0.16);
+  background: linear-gradient(90deg, transparent 0%, rgba(130, 120, 102, 0.045) 100%);
+}
+
+.right-scroll-thumb {
+  position: absolute;
+  right: 4px;
+  width: 5px;
+  border-radius: 999px;
+  background: rgba(78, 88, 101, 0.34);
+  transition: top 0.06s linear;
+}
+
 .timeline-ruler {
   position: sticky;
   top: 0;

@@ -249,27 +249,45 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     [originYear, viewportSize.width]
   );
 
-  // Wheel zoom & horizontal/vertical pan
+  // Zone-based mouse wheel interaction (attached non-passively so preventDefault() never warns):
+  // - Time axis area (top ruler): scroll down/up shrinks/expands the time axis
+  // - Most right area: scroll down/up moves the page up/down
+  // - Center area: scroll down/up moves the page right/left
   const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
+    (e: WheelEvent) => {
       e.preventDefault();
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
-        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        setOriginYear((prev) => prev + delta / pxPerYear);
+      const el = viewportRef.current;
+      const rect = el?.getBoundingClientRect();
+      const localX = rect ? e.clientX - rect.left : viewportSize.width / 2;
+      const localY = rect ? e.clientY - rect.top : RULER_HEIGHT + 100;
+
+      if (e.ctrlKey || localY <= RULER_HEIGHT) {
+        const zoomIntensity = e.ctrlKey ? 0.008 : 0.0024;
+        const factor = Math.exp(-e.deltaY * zoomIntensity);
+        zoomAtPoint(factor, e.clientX);
         return;
       }
-      if (e.altKey) {
+
+      const rightZoneWidth = rect ? Math.min(100, Math.max(72, rect.width * 0.09)) : 84;
+      if (rect && localX >= rect.width - rightZoneWidth) {
         const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
         const maxScroll = Math.max(0, laneMetrics.totalHeight - contentViewportH);
         setScrollY((prev) => Math.max(0, Math.min(maxScroll, prev + e.deltaY)));
         return;
       }
-      const zoomIntensity = e.ctrlKey ? 0.008 : 0.0022;
-      const factor = Math.exp(-e.deltaY * zoomIntensity);
-      zoomAtPoint(factor, e.clientX);
+
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      setOriginYear((prev) => prev + delta / pxPerYear);
     },
-    [laneMetrics.totalHeight, pxPerYear, viewportSize.height, zoomAtPoint]
+    [laneMetrics.totalHeight, pxPerYear, viewportSize.height, viewportSize.width, zoomAtPoint]
   );
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [handleWheel]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -447,7 +465,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           <div className="subbar-content">
             <span className="subbar-text">
               <Sparkles size={13} />
-              Click a thinker to highlight inheritances &amp; edit descriptions · Scroll or double-click any bar to zoom in and reveal works · Drag to pan
+              Scroll on time axis to zoom · Center to pan left/right · Right edge to scroll up/down · Click any bar for inheritances &amp; works
             </span>
           </div>
         )}
@@ -456,7 +474,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       <div
         ref={viewportRef}
         className={`timeline-viewport ${isDragging ? 'dragging' : ''}`}
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -843,6 +860,31 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             );
           })}
         </div>
+        {/* Right-edge vertical scroll zone indicator (non-blocking) */}
+        {(() => {
+          const contentViewportH = Math.max(200, viewportSize.height - RULER_HEIGHT);
+          const maxScroll = Math.max(0, laneMetrics.totalHeight - contentViewportH);
+          const rightZoneWidth = Math.min(100, Math.max(72, safeWidth * 0.09));
+          const thumbH =
+            maxScroll > 0
+              ? Math.max(32, (contentViewportH / laneMetrics.totalHeight) * (contentViewportH - 16))
+              : 0;
+          const thumbTop =
+            maxScroll > 0
+              ? 8 + (scrollY / maxScroll) * (contentViewportH - 16 - thumbH)
+              : 8;
+          return (
+            <div
+              className="right-scroll-zone-indicator"
+              style={{ width: rightZoneWidth, top: RULER_HEIGHT }}
+              aria-hidden="true"
+            >
+              {maxScroll > 0 && (
+                <div className="right-scroll-thumb" style={{ height: thumbH, top: thumbTop }} />
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Hover Tooltip for Inheritance Arcs */}
