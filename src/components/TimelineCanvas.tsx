@@ -127,7 +127,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     for (const pl of placements) {
       if (pl.philosopher.works.length === 0) continue;
       const barWidthPx = Math.max(18, (pl.endYear - pl.startYear) * pxPerYear);
-      if (pxPerYear >= WORKS_ZOOM_THRESHOLD || (barWidthPx >= 240 && pxPerYear >= 1.25)) {
+      if (pxPerYear >= WORKS_ZOOM_THRESHOLD || (barWidthPx >= 240 && pxPerYear >= 1.5)) {
         map.set(
           pl.philosopher.id,
           layoutWorksForBar(pl.philosopher.works, pl.startYear, barWidthPx, pxPerYear)
@@ -607,9 +607,9 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               if (!fromEntry || !toEntry) return null;
 
               const fromX = yearToX(fromEntry.placement.endYear);
-              const fromY = fromEntry.top + Math.min(23, fromEntry.height / 2);
+              const fromY = fromEntry.top + Math.min(12, fromEntry.height / 2);
               const toX = yearToX(toEntry.placement.startYear);
-              const toY = toEntry.top + Math.min(23, toEntry.height / 2);
+              const toY = toEntry.top + Math.min(12, toEntry.height / 2);
 
               if (Math.max(fromX, toX) < -200 || Math.min(fromX, toX) > safeWidth + 200) {
                 return null;
@@ -731,7 +731,9 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             const top = laneMetrics.tops[pl.lane];
             const worksLayout = worksLayoutById.get(p.id);
             const isExpanded = Boolean(worksLayout);
-            const barHeight = laneMetrics.heights[pl.lane] - 4;
+            const barHeight = isExpanded
+              ? laneMetrics.heights[pl.lane] - 4
+              : COMPACT_LANE_HEIGHT - 4;
             const isSelected = selectedId === p.id;
             const isIncoming = incomingIds.has(p.id);
             const isOutgoing = outgoingIds.has(p.id);
@@ -745,6 +747,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                 className={[
                   'phil-bar',
                   `gender-${p.gender}`,
+                  isExpanded ? 'expanded' : '',
                   isSelected ? 'selected' : '',
                   isIncoming ? 'related-incoming' : '',
                   isOutgoing ? 'related-outgoing' : '',
@@ -807,29 +810,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                     </div>
                   )}
                 </div>
-
-                {/* Compact mode: subtle dots indicating works */}
-                {!isExpanded && p.works.length > 0 && (
-                  <div className="phil-mini-works">
-                    {p.works.map((w) => {
-                      const pct = Math.max(
-                        6,
-                        Math.min(
-                          94,
-                          ((w.year - pl.startYear) / Math.max(1, pl.endYear - pl.startYear)) * 100
-                        )
-                      );
-                      return (
-                        <span
-                          key={w.id}
-                          className="phil-mini-dot"
-                          style={{ left: `${pct}%` }}
-                          title={`${formatYear(w.year, w.approximate)} — ${w.title} (zoom in to view)`}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
 
                 {/* Zoomed-in mode: full works anchored to publication years */}
                 {isExpanded && worksLayout && (

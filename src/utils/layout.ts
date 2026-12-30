@@ -32,12 +32,12 @@ export interface TimelineBounds {
   maxYear: number;
 }
 
-export const COMPACT_LANE_HEIGHT = 50;
-export const WORK_ROW_HEIGHT = 30;
-export const BAR_HEADER_HEIGHT = 44;
-export const LANE_GAP = 10;
-export const TOP_PADDING = 18;
-export const WORKS_ZOOM_THRESHOLD = 1.9; // px per year when works detail activates
+export const COMPACT_LANE_HEIGHT = 28;
+export const WORK_ROW_HEIGHT = 28;
+export const BAR_HEADER_HEIGHT = 32;
+export const LANE_GAP = 6;
+export const TOP_PADDING = 12;
+export const WORKS_ZOOM_THRESHOLD = 2.0; // px per year when works detail activates
 
 /**
  * Estimate pixel footprint of a bar plus its external label (if bar is too narrow for internal label)
@@ -58,9 +58,9 @@ function estimateOccupiedRightPx(
 
   // External label shows name only at overview zoom, or name + dates at medium zoom
   const showDatesExternally = pxPerYear >= 0.85;
-  const namePx = Math.min(180, p.name.length * 8.2 + 16);
-  const datesPx = showDatesExternally ? 86 : 0;
-  return startPx + barWidthPx + 10 + namePx + datesPx + 18;
+  const namePx = Math.min(165, p.name.length * 7.2 + 14);
+  const datesPx = showDatesExternally ? 82 : 0;
+  return startPx + barWidthPx + 8 + namePx + datesPx + 14;
 }
 
 /**
